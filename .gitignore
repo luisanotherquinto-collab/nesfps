@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+out/
+
+# datos de los juegos y ROMs convertidas: no se suben
+*.wad
+*.WAD
+*.pak
+*.PAK
+*.grp
+*.GRP
+*.art
+*.ART
+*.map
+*.MAP
+*.zip
+*.nes
+*.sym
+*.nav.json
