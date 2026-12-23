@@ -83,7 +83,7 @@ def pick_skins(frames, gun):
     return [METAL, SKINS[i], SKINS[j], FIRE]
 
 
-def pack(frames, bolt, gun, log=print, sheet=None):
+def pack(frames, bolt, gun, log=print, sheet=None, rows=44):
     """frames: [10 dibujos] x 2 tipos; bolt: dibujo; gun: dict(rest, fire, flash)"""
     SP = pick_skins(frames, gun['rest']); mon = []; most = 0; cv = np.full((1010, 1010, 3), 55, np.uint8); y = 0
     for fr in frames:
@@ -99,7 +99,7 @@ def pack(frames, bolt, gun, log=print, sheet=None):
         sh = Sheet(SP); C, M, _ = scaled(bolt, s, 1.15); m = sh.add(C, M, M.shape[1] / 2, M.shape[0] / 2, [3]); mon.append((m, sh.data())); show(m, mon[-1][1], cv, 970, 60 + i * 70, SP)
     G = []
     for f in (0, 1):
-        sh = Sheet(SP); C, M, l = gun['fire' if f else 'rest']; C, M = C[:44], M[:44]; fl = []
+        sh = Sheet(SP); C, M, l = gun['fire' if f else 'rest']; C, M = C[:rows], M[:rows]; fl = []
         if f: c2, m2, l2 = gun['flash']; fl = sh.add(c2, m2, l2, m2.shape[0] + M.shape[0] - gun.get('lap', 8), [3], room=16)
         g = sh.add(C, M, l, M.shape[0], [0, 1, 2], room=60)
         x = np.zeros((16, 8), np.float32); x[[4, 5, 9, 10], 3] = 1; x[7, [0, 1, 5, 6]] = 1
@@ -118,8 +118,23 @@ def quant(d, pal, size=None):
     i = ((lin(C)[:, :, None] - lin(NES[np.array(pal)])[None, None]) ** 2).sum(-1).argmin(-1).astype(np.uint8); m = M > .5; i[~m] = 0; return i, m
 
 
+def _digits(digits):
+    """10 dibujos -> 40 tiles de 2 x 2"""
+    G = []
+    for d in digits:
+        g = np.zeros((16, 16), np.uint8); C, M = d[0], d[1]
+        if M.shape[0] > 16 or M.shape[1] > 16: k = 16 / max(M.shape); C, M, _ = scaled((C, M, 0), k)
+        h, w = M.shape; pk = C.max(-1); hi, md = np.percentile(pk[M > .5], (62, 25)); q = np.where(M > .5, np.where(pk >= hi, 3, np.where(pk >= md, 2, 1)), 0)
+        g[(16 - h) // 2:(16 - h) // 2 + h, (16 - w) // 2:(16 - w) // 2 + w] = q; G.append(g.reshape(2, 8, 2, 8).swapaxes(1, 2).reshape(4, 8, 8))
+    return np.concatenate(G)
+
+
+SPLIT = False                      # True: la barra sale en version de dos jugadores
+
+
 def hud(steel, digits, face, panel, labels=('AMMO', 'HEALTH', 'ARMS', 'KILLS'), face_size=(24, 32), pals=(STEEL, AMBER)):
     """steel: textura de fondo; digits: 10 dibujos; panel: [(dibujo, x, y, paleta 0/1, tam)] dentro de x 148..187, y 10..32"""
+    if SPLIT: return hud2(steel, digits, pals)
     P0, P1 = pals
     t = quant((np.asarray(steel, np.float32), np.ones(steel.shape[:2])), P0)[0]; a = np.tile(t[:8, :8], (8, 32)).astype(np.uint8)
     for y, v in ((0, 0), (1, 0), (2, 3), (3, 2), (4, 1), (49, 0), (50, 3), (51, 2)): a[y] = v
@@ -144,15 +159,10 @@ def hud(steel, digits, face, panel, labels=('AMMO', 'HEALTH', 'ARMS', 'KILLS'), 
         if p: ex[y // 8:(y + h + 7) // 8, x // 8:(x + w + 7) // 8] = 63 | 64
     label(labels[2], 168)
     T = a.reshape(8, 8, 32, 8).swapaxes(1, 2).reshape(-1, 64); u, inv = np.unique(T, axis=0, return_inverse=True); assert len(u) <= 200, f'barra: {len(u)} tiles'
-    G = []
-    for d in digits:
-        g = np.zeros((16, 16), np.uint8); C, M = d[0], d[1]
-        if M.shape[0] > 16 or M.shape[1] > 16: k = 16 / max(M.shape); C, M, _ = scaled((C, M, 0), k)
-        h, w = M.shape; pk = C.max(-1); hi, md = np.percentile(pk[M > .5], (62, 25)); q = np.where(M > .5, np.where(pk >= hi, 3, np.where(pk >= md, 2, 1)), 0)
-        g[(16 - h) // 2:(16 - h) // 2 + h, (16 - w) // 2:(16 - w) // 2 + w] = q; G.append(g.reshape(2, 8, 2, 8).swapaxes(1, 2).reshape(4, 8, 8))
+    G = _digits(digits)
     for x, y in lay.values(): ex[y:y + 2, x:x + 6] = 63 | 64
     ex[1:6, 14:18] = 63 | 64
-    return dict(tiles=u.reshape(-1, 8, 8), nt=inv.reshape(8, 32).astype(np.uint8), ex=ex, digits=np.concatenate(G), lay=lay)
+    return dict(tiles=u.reshape(-1, 8, 8), nt=inv.reshape(8, 32).astype(np.uint8), ex=ex, digits=G, lay=lay)
 
 
 # ---- titulo
@@ -185,3 +195,23 @@ def title(im, lines, T_PIC=14208, T_TXT=13952, T_SPR=13696, preview=None, gain=1
     up = {0x27: [0x27, 0x37, 0x27, 0x17], 0x37: [0x37, 0x37, 0x30, 0x30]}; g = lambda c: (up.get(c, [c] * 4) if fire else [c] * 4) * 2
     return dict(pic=P, txt=TX, spr=e, nt=(nt & 255).astype(np.uint8), ex=((nt >> 8) | pi.astype(int) << 6).astype(np.uint8), pal=PAL, spal=FIRE, base=(T_SPR, T_TXT, T_PIC),
                 press=(25, 10, 12, (T_TXT + 32) & 255), fire=g(PAL[0][3]), mid=[PAL[3][2]] * 8, hot=g(PAL[3][3]))
+
+
+# ---- pantalla dividida
+def hud2(steel, digits, pals=(STEEL, AMBER)):
+    """barra de deathmatch, 256 x 56 (filas 23..29): vida y frags de cada jugador"""
+    t = quant((np.asarray(steel, np.float32), np.ones(steel.shape[:2])), pals[0])[0]; a = np.tile(t[:8, :8], (8, 32)).astype(np.uint8); ex = np.full((8, 32), 63, np.uint8)
+    for y, v in ((0, 0), (1, 3), (2, 2), (50, 1), (51, 0)): a[y] = v
+    a[52:] = 0; a[1:52, 126] = 0; a[1:52, 127] = 3; a[1:52, 128] = 1; a[1:52, 129] = 0; lay = {}
+
+    def label(s, cx, y, c=3): m = font.line(s); x = cx - m.shape[1] // 2; a[y + 1:y + 8, x + 1:x + 1 + m.shape[1]][m] = 0; a[y:y + 7, x:x + m.shape[1]][m] = c
+    for p in (0, 1):
+        for n, c in (('HP', 1), ('FR', 9)):
+            cx = c + p * 16; x = cx * 8; lay[f'{n}{p + 1}'] = (cx, 1); a[6, x - 1:x + 49] = 0; a[7, x - 1:x + 49] = 1; a[8:24, x:x + 48] = 0; a[24, x - 1:x + 49] = 3; a[7:25, x - 1] = 0; a[8:25, x + 48] = 3; ex[1:3, cx:cx + 6] = 63 | 64
+            label('HEALTH' if n == 'HP' else 'FRAGS', x + 24, 28)
+        a[39:49, p * 128 + 30:p * 128 + 98] = 0; a[40:48, p * 128 + 32:p * 128 + 96] = 0; m = font.line(f'PLAYER {p + 1}'); a[40:47, p * 128 + 40:p * 128 + 40 + m.shape[1]][m] = 3; ex[5, 4 + p * 16:12 + p * 16] = 63 | 64
+    S = np.zeros((8, 8), np.uint8); S[2] = 1; S[3] = 3; S[4] = 2; S[5] = 1; M = np.zeros((3, 8, 64), np.uint8)       # separador y letreros del final
+    for i, s in enumerate(('WINNER!', 'LOSER')): m = font.line(s); x = (64 - m.shape[1]) // 2; M[i, :7, x:x + m.shape[1]] = m * (3 if i == 0 else 2)
+    T = np.concatenate([a[:56].reshape(7, 8, 32, 8).swapaxes(1, 2).reshape(-1, 64), S.reshape(1, 64), M[:2].reshape(2, 8, 8, 8).swapaxes(1, 2).reshape(-1, 64)]); u, inv = np.unique(T, axis=0, return_inverse=True); inv = inv.ravel(); assert len(u) <= 200, f'barra: {len(u)} tiles'
+    w, l = [int(x) for x in inv[225:233]], [int(x) for x in inv[233:241]]
+    return dict(tiles=u.reshape(-1, 8, 8), nt=inv[:224].reshape(7, 32).astype(np.uint8), ex=ex[:7], digits=_digits(digits), lay=lay, sept=int(inv[224]), msg=w + l + l + w)

@@ -77,3 +77,21 @@ def title(A, D, text, preview):
         l = A.draw(D['INGAMEDUKETHREEDEE'], 0, 1.1); y, x = int(h * .62), (w - l[1].shape[1]) // 2
         if x >= 0: q = c[y:y + l[1].shape[0], x:x + l[1].shape[1]]; q[:] = np.where(l[1][..., None] > 0, l[0], q)
     return sp.title(np.asarray(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)).resize((256, 196), Image.LANCZOS), np.float32), text, preview=preview)
+
+
+def player(A, D, lame):
+    """Duke: 5 vistas y las otras 3 en espejo; el de LameDuke no camina ni cae, se vuelca el dibujo"""
+    from core import figure
+    a = D.get('APLAYER')
+    if a is None: return None
+
+    def rot(f, y):
+        k = (8 - y) % 8; m = k > 4; d = A.draw(a + f + (8 - k if m else k), 0, 1.35)
+        return d if d is None or not m else (d[0][:, ::-1], d[1][:, ::-1], d[1].shape[1] - d[2])
+    o = [rot(f, y) for f in ((0, 0) if lame else (20, 30)) for y in range(8)]
+    if any(d is None for d in o): return None
+    n = [None] * 4 if lame else [A.draw(a + i, 0, 1.35) for i in (0, 106, 109, 113)]
+    e = [o[0], o[0], figure.tip(o[0], 40), figure.tip(o[0], 86)]; o += [d or q for d, q in zip(n, e)]; h = max(d[1].shape[0] for d in o[:16]); return [sp.scaled(d, 56 / h) for d in o]
+
+
+def spawns(L): p = L.D.get('APLAYER'); return [(q['x'] / 16., -q['y'] / 16., -q['z'] / 256., -float(q['ang']) * 360 / 2048) for q in L.map.spr if int(q['pic']) == p]

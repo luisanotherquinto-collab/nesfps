@@ -75,3 +75,18 @@ def title(W, text, preview):
     c = d[0] if d else np.zeros((200, 320, 3), np.float32); h, w = c.shape[:2]
     if w / h > 1.7: k = int(h * 1.6); c = c[:, (w - k) // 2:(w - k) // 2 + k]           # portadas panoramicas
     return sp.title(np.asarray(Image.fromarray(c.astype(np.uint8)).resize((256, 196), Image.LANCZOS), np.float32), text, preview=preview)
+
+
+def player(W):
+    """el otro jugador: 8 direcciones x 2 pasos (0 = te mira, crece hacia tu derecha) + disparo, golpe, caida y muerto"""
+    def rot(f, r):
+        for k in W.map:
+            if k[:4] != 'PLAY': continue
+            if k[4:6] == f'{f}{r}' and draw(W, k): return draw(W, k)
+            if k[6:8] == f'{f}{r}' and draw(W, k): C, M, l = draw(W, k); return C[:, ::-1], M[:, ::-1], M.shape[1] - l
+        return frame(W, 'PLAY', f)
+    o = [rot(f, (8 - y) % 8 + 1) for f in 'AC' for y in range(8)] + [rot('F', 1), rot('G', 1), frame(W, 'PLAY', 'J'), frame(W, 'PLAY', 'N')]
+    return None if any(d is None for d in o) else [(np.clip(d[0] * 1.32, 0, 255), d[1], d[2]) for d in o]
+
+
+def spawns(L): return [(float(t[0]), float(t[1]), None, float(t[2])) for t in L.things if t[3] == 11]

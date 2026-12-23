@@ -3,14 +3,14 @@ cuidando con Viterbi que las orillas vecinas empaten. Port a CPU de world.py de 
 import numpy as np, numba as nb
 from . import codec
 
-BANDS = (0, 6, 12, 22)      # 3 franjas -> 3 zonas CHR de 256 KB = 48384 tiles
+BANDS = {22: (0, 6, 12, 22), 11: (0, 4, 7, 11)}      # 3 franjas -> 3 zonas CHR de 256 KB = 48384 tiles; 11 filas = pantalla dividida
 LIMIT, EDGE, DIM, EDIM = 63 * 256, .8, 144, 40
 
 
 def _raw(img, wall):
-    x = codec.lin(img.reshape(88, 2, 512, 2, 3).astype(np.float32).mean((1, 3)))
-    w = wall.reshape(88, 2, 512, 2).mean((1, 3), dtype=np.float32)[..., None] * EDGE
-    return np.concatenate([x, w], -1).reshape(88, 128, 4, 4).transpose(1, 0, 2, 3)    # 128,88,4,4
+    h = len(img) // 2; x = codec.lin(img.reshape(h, 2, 512, 2, 3).astype(np.float32).mean((1, 3)))
+    w = wall.reshape(h, 2, 512, 2).mean((1, 3), dtype=np.float32)[..., None] * EDGE
+    return np.concatenate([x, w], -1).reshape(h, 128, 4, 4).transpose(1, 0, 2, 3)    # 128,alto,4,4
 
 
 def _pca(S, d):
@@ -38,9 +38,9 @@ def _viterbi(dv, lf, rt, tl, tr, w):
 
 
 def build(imgs, walls, depth, pals, K, log=print, pen=.13):
-    n = len(imgs); rng = np.random.default_rng(1)
+    n = len(imgs); R = imgs.shape[1] // 8; bands = BANDS[R]; rng = np.random.default_rng(1)
     s = [_raw(imgs[i], walls[i]) for i in rng.permutation(n)[:min(n, 60)]]
-    S = np.concatenate(s); P = _pca(S.reshape(len(S), -1), DIM); Q = _pca(np.concatenate([S[:, :, 0], S[:, :, 3]]).reshape(-1, 352), EDIM)
+    S = np.concatenate(s); P = _pca(S.reshape(len(S), -1), DIM); Q = _pca(np.concatenate([S[:, :, 0], S[:, :, 3]]).reshape(-1, S.shape[1] * 4), EDIM)
     X = np.empty((n * 128, DIM), np.float32); E0 = np.empty((n * 128, EDIM), np.float32); E3 = E0.copy()
     for i in range(n):
         r = _raw(imgs[i], walls[i]); j = slice(i * 128, i * 128 + 128)
@@ -61,20 +61,20 @@ def build(imgs, walls, depth, pals, K, log=print, pen=.13):
         r = _viterbi(dv, lf[di], rt[di], E0[j], E3[j], 1.5); lists[i] = di[np.arange(128), r]
     log('listas con costuras (Viterbi) listas')
     # tiles
-    m = len(mm); strip = np.stack([imgs[q // 128][:, (q % 128) * 8:(q % 128) * 8 + 8] for q in mm], 1).reshape(176, -1, 3)
-    p, q = codec.encode(strip, pals, pen); p = p.reshape(22, m, 8, 8); q = q.reshape(22, m)
+    m = len(mm); strip = np.stack([imgs[q // 128][:, (q % 128) * 8:(q % 128) * 8 + 8] for q in mm], 1).reshape(R * 8, -1, 3)
+    p, q = codec.encode(strip, pals, pen); p = p.reshape(R, m, 8, 8); q = q.reshape(R, m)
     use = np.bincount(lists.ravel(), minlength=m); w = (1 + np.minimum(use, 40) * .1).astype(np.float32)
-    ti = np.zeros((22, m), np.int64); tk = np.zeros((22, m), np.uint8); cp = []
-    for a, b in zip(BANDS, BANDS[1:]):
+    ti = np.zeros((R, m), np.int64); tk = np.zeros((R, m), np.uint8); cp = []
+    for a, b in zip(bands, bands[1:]):
         u, t, k = codec.codebook(p[a:b].reshape(-1, 8, 8), q[a:b].ravel(), pals, LIMIT, np.tile(w, b - a), log)
         ti[a:b] = t.reshape(b - a, m); tk[a:b] = k.reshape(b - a, m); cp.append(u)
-    return dict(lists=lists, ti=ti, tk=tk, chr=cp, sdepth=depth.reshape(-1)[mm], bands=BANDS, pal=pals)
+    return dict(lists=lists, ti=ti, tk=tk, chr=cp, sdepth=depth.reshape(-1)[mm], bands=bands, pal=pals)
 
 
 def preview(W, i):
-    """panorama i tal como lo va a ensenar la NES (176x1024)"""
-    o = np.zeros((176, 1024, 3), np.uint8); C = codec.NES[np.array(W['pal'])].astype(np.uint8)
-    for b, (r0, r1) in enumerate(zip(BANDS, BANDS[1:])):
+    """panorama i tal como lo va a ensenar la NES """
+    o = np.zeros((len(W['ti']) * 8, 1024, 3), np.uint8); B = W['bands']; C = codec.NES[np.array(W['pal'])].astype(np.uint8)
+    for b, (r0, r1) in enumerate(zip(B, B[1:])):
         for r in range(r0, r1):
             t = W['chr'][b][W['ti'][r, W['lists'][i]]]; k = W['tk'][r, W['lists'][i]]
             o[r * 8:r * 8 + 8] = C[k[:, None, None], t].transpose(1, 0, 2, 3).reshape(8, 1024, 3)

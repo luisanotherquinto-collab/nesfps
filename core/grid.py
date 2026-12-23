@@ -182,9 +182,8 @@ def waves(G, mon, maxw=16):
     return kinds, W
 
 
-def save_nav(G, path):
-    """para verify.py: celdas virtuales y a donde lleva cada direccion"""
-    import json
+def nav(G):
+    """a donde lleva cada direccion desde cada celda: [(direccion, celda)]"""
     c = {v: i for i, v in enumerate(G['cells'])}; b = np.frombuffer(G['gridbank'], np.uint8); W = {(w[0] | (w[1] & 3) << 8, {16: 0, 32: 1, 64: 2, 128: 3}.get(w[1] & 240, 9)): w for w in G['warps']}; nav = []
     for i, (x, y) in enumerate(G['cells']):
         o = (int(b[(y >> 3) * 32 + (x >> 3)]) - 1) * 64 + (y & 7) * 8 + (x & 7); wall = int(b[1024 + MAXBLK * 64 + o]) >> 4; r = []
@@ -192,4 +191,20 @@ def save_nav(G, path):
             if not wall >> d & 1: r.append((d, c[x + dx, y + dy]))
             elif (i, d) in W: w = W[i, d]; r.append((d, c[(x + dx + w[2]) & 255, (y + dy + w[3]) & 255]))
         nav.append(r)
-    json.dump(dict(cells=[list(map(int, v)) for v in G['cells']], nav=nav, start=c[G['start']], st=G['st'], dist=[int(d) for d in G['dist']], pos=G['pos'].round(1).tolist()), open(path, 'w'))
+    return nav
+
+
+def united(G):
+    """celdas de la zona conectada mas grande: desde cualquiera se llega a cualquiera"""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+    e = [(i, j) for i, v in enumerate(nav(G)) for _, j in v]
+    if not e: return np.ones(len(G['cells']), bool)
+    a, b = np.array(e).T; l = connected_components(csr_matrix((np.ones(len(a)), (a, b)), shape=(len(G['cells']),) * 2), connection='strong')[1]; return l == np.bincount(l).argmax()
+
+
+def save_nav(G, path):
+    """para verify.py: celdas virtuales y sus salidas"""
+    import json
+    c = {v: i for i, v in enumerate(G['cells'])}
+    json.dump(dict(cells=[list(map(int, v)) for v in G['cells']], nav=nav(G), start=c[G['start']], st=G['st'], dist=[int(d) for d in G['dist']], pos=G['pos'].round(1).tolist()), open(path, 'w'))

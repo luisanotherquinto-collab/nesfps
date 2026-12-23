@@ -14,6 +14,10 @@ out/
 *.map
 *.MAP
 *.zip
+*.bsp
+*.BSP
+*.mdl
+*.pk3
 *.nes
 *.sym
 *.nav.json

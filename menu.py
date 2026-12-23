@@ -6,16 +6,16 @@ import games
 
 # colores de la paleta de la NES
 BG, PANEL, LINE, INK, DIM, RED, GOLD, GREEN, BLUE = '#14120F', '#211D18', '#4F4F4F', '#F7D8A5', '#ADADAD', '#B53120', '#EA9E22', '#5CE430', '#64B0FF'
-STEPS = (('rejilla:', 6), ('exposicion', 8), ('panoramas', 0), ('paletas', 30), ('biblioteca', 50), ('listas', 55), ('monstruos', 93), ('sprites', 95), ('musica', 96), ('codigo', 98), ('LISTO', 100))
+STEPS = (('rejilla:', 6), ('exposicion', 8), ('panoramas', 0), ('paletas', 30), ('biblioteca', 50), ('listas', 55), ('monstruos:', 93), ('deathmatch:', 93), ('sprites', 95), ('musica', 96), ('codigo', 98), ('LISTO', 100))
 
 
-def cmd(files, maps, pos, prev): return [sys.executable, '-u', os.path.join(HERE, 'nesfps.py')] + files + maps + ['--positions', str(pos)] + (['--preview'] if prev else [])
+def cmd(files, maps, pos, prev, dm=False, frags=10): return [sys.executable, '-u', os.path.join(HERE, 'nesfps.py')] + files + maps + ['--positions', str(pos)] + (['--preview'] if prev else []) + (['--dm', '--frags', str(frags)] if dm else [])
 
 
 def console(files):
     """menu de texto"""
     if not files:
-        f = input('Archivo del juego (WAD, PAK, GRP, o carpeta/ZIP de LameDuke): ').strip().strip('"').strip("'")
+        f = input('Archivo o carpeta del juego (WAD, PAK, GRP, carpeta valve de Half-Life, carpeta/ZIP de LameDuke): ').strip().strip('"').strip("'")
         if not f: return
         files = [f]
         if f.lower().endswith('.wad'):
@@ -34,7 +34,8 @@ def console(files):
             elif k: S += [M[i - 1][0] for i in range(int(k[1]), int(k[2]) + 1) if 0 < i <= len(M)]
             elif x.isdigit() and 0 < int(x) <= len(M): S.append(M[int(x) - 1][0])
             else: print('No existe:', x)
-    if S: raise SystemExit(subprocess.call(cmd(files, list(dict.fromkeys(S)), 900, False)))
+    if S:
+        d = input('Modo: 1 = un jugador, 2 = deathmatch para dos (Enter = 1): ').strip() == '2'; raise SystemExit(subprocess.call(cmd(files, list(dict.fromkeys(S)), 900, False, d)))
 
 
 class Win:
@@ -51,6 +52,9 @@ class Win:
         s.pos = tk.IntVar(value=900); s.prev = tk.BooleanVar(value=False); tk.Label(bot, text='Tamano', bg=BG, fg=DIM, font=s.f).pack(side='left')
         for t, v in (('completo', 900), ('mejor imagen', 500), ('prueba rapida', 120)): tk.Radiobutton(bot, text=t, value=v, variable=s.pos, bg=BG, fg=INK, selectcolor=PANEL, activebackground=BG, activeforeground=GOLD, font=s.f, highlightthickness=0).pack(side='left', padx=(8, 0))
         tk.Checkbutton(bot, text='PNG de revision', variable=s.prev, bg=BG, fg=INK, selectcolor=PANEL, activebackground=BG, activeforeground=GOLD, font=s.f, highlightthickness=0).pack(side='left', padx=(18, 0))
+        md = tk.Frame(R, bg=BG); md.pack(side='bottom', fill='x', padx=16, pady=(8, 0)); s.dm = tk.BooleanVar(value=False); s.fr = tk.IntVar(value=10); tk.Label(md, text='Modo  ', bg=BG, fg=DIM, font=s.f).pack(side='left')
+        for t, v in (('1 jugador', False), ('deathmatch, 2 jugadores en pantalla dividida', True)): tk.Radiobutton(md, text=t, value=v, variable=s.dm, command=s.draw, bg=BG, fg=INK, selectcolor=PANEL, activebackground=BG, activeforeground=GOLD, font=s.f, highlightthickness=0).pack(side='left', padx=(8, 0))
+        tk.Label(md, text='   gana a los', bg=BG, fg=DIM, font=s.f).pack(side='left'); s.sp = tk.Spinbox(md, from_=1, to=99, textvariable=s.fr, width=3, bg=PANEL, fg=INK, insertbackground=INK, buttonbackground=PANEL, disabledbackground=BG, disabledforeground='#6b655c', relief='flat', font=s.f, justify='center'); s.sp.pack(side='left', padx=6); tk.Label(md, text='frags', bg=BG, fg=DIM, font=s.f).pack(side='left')
         pr = tk.Frame(R, bg=BG); pr.pack(side='bottom', fill='x', padx=16); s.st = tk.Label(pr, text='', bg=BG, fg=DIM, font=s.fs, anchor='w'); s.st.pack(fill='x', pady=(0, 4)); s.bar = tk.Canvas(pr, height=10, bg=PANEL, highlightthickness=0); s.bar.pack(fill='x')
         mid = tk.Frame(R, bg=BG); mid.pack(fill='both', expand=True, padx=16); left = tk.Frame(mid, bg=PANEL); left.pack(side='left', fill='y'); sb = tk.Scrollbar(left); sb.pack(side='right', fill='y')
         s.l = tk.Listbox(left, width=44, font=s.f, bg=PANEL, fg=INK, selectbackground=RED, selectforeground='#FFFEFF', activestyle='none', relief='flat', bd=0, highlightthickness=0, exportselection=False, yscrollcommand=sb.set); s.l.pack(side='left', fill='both', expand=True, padx=8, pady=8); sb.config(command=s.l.yview)
@@ -62,14 +66,16 @@ class Win:
     # --- abrir
     def ofile(s):
         from tkinter import filedialog
-        f = filedialog.askopenfilenames(title='Juego: WAD, PAK, GRP o ZIP de LameDuke', filetypes=[('Juegos', '*.wad *.pak *.grp *.zip *.map *.WAD *.PAK *.GRP *.ZIP *.MAP'), ('Todos', '*.*')])
+        f = filedialog.askopenfilenames(title='Juego: WAD, PAK, GRP, BSP de Half-Life o ZIP', filetypes=[('Juegos', '*.wad *.pak *.grp *.zip *.map *.bsp *.pk3 *.WAD *.PAK *.GRP *.ZIP *.MAP *.BSP *.PK3'), ('Todos', '*.*')])
         if f:
-            f = list(f); k = lambda p: (p.lower().endswith('.map'), open(p, 'rb').read(4) == b'PWAD'); f.sort(key=k)
+            f = list(f)
+            if s.g and s.g.kind == 'Half-Life' and all(p.lower().endswith(('.pk3', '.wad')) and open(p, 'rb').read(4) not in (b'IWAD', b'PWAD') for p in f): s.open(s.files + f); return      # FreeHL o texturas encima de lo abierto
+            k = lambda p: (p.lower().endswith('.map'), open(p, 'rb').read(4) == b'PWAD'); f.sort(key=k)
             s.open((s.files[:1] if s.files and k(f[0]) != (False, False) else []) + f)          # un PWAD o MAP suelto va encima de lo que ya estaba abierto
 
     def odir(s):
         from tkinter import filedialog
-        d = filedialog.askdirectory(title='Carpeta del juego (LameDuke, por ejemplo)')
+        d = filedialog.askdirectory(title='Carpeta del juego (valve de Half-Life, LameDuke...)')
         if d: s.open([d])
 
     def open(s, files):
@@ -95,9 +101,9 @@ class Win:
 
     # --- plano
     def draw(s):
-        c = s.c; c.delete('all'); W, H = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
+        s.sp.config(state='normal' if s.dm.get() else 'disabled'); c = s.c; c.delete('all'); W, H = max(c.winfo_width(), 50), max(c.winfo_height(), 50)
         if not s.g:
-            c.create_text(W / 2, H / 2, text='WAD de Doom\nPAK de Quake\nGRP de Duke Nukem 3D\ncarpeta o ZIP de LameDuke', fill=DIM, font=s.f, justify='center'); return
+            c.create_text(W / 2, H / 2, text='WAD de Doom\nPAK de Quake\nGRP de Duke Nukem 3D\ncarpeta valve de Half-Life\ncarpeta o ZIP de LameDuke', fill=DIM, font=s.f, justify='center'); return
         import numpy as np
         m, t = s.M[s.cur()]; n = len(s.chosen()); s.go.config(text='Detener' if s.p else f'Convertir {n}' if n > 1 else f'Convertir {m}')
         if m not in s.plans:
@@ -113,14 +119,18 @@ class Win:
         out = os.path.exists(os.path.join(games.OUT, s.name(m))); s.info.config(text=f'{m}  {t}\n{len(mon)} monstruos (rojo), inicio (verde)' + ('\nYa tiene ROM en out' if out else ''))
         if not s.p: s.rom = os.path.join(games.OUT, s.name(m)) if out else s.rom; s.play.config(state='normal' if out else 'disabled')
 
-    def name(s, m): return {'Doom': getattr(s.g, 'tag', ''), 'Quake': 'QUAKE', 'LameDuke': 'LAMEDUKE'}.get(s.g.kind, 'DUKE3D') + f'_{m}.nes'
+    def name(s, m): return {'Doom': getattr(s.g, 'tag', ''), 'Quake': 'QUAKE', 'LameDuke': 'LAMEDUKE', 'Half-Life': 'HALFLIFE'}.get(s.g.kind, 'DUKE3D') + f'_{m}{"_DM" if s.dm.get() else ""}.nes'
+
+    def frags(s):
+        try: return min(99, max(1, int(s.fr.get())))
+        except s.tk.TclError: return 10
 
     # --- convertir
     def start(s):
         if s.p: s.p.kill(); s.say('Detenido', GOLD); return
         M = s.chosen()
         if not M: return
-        s.todo, s.done = M, 0; s.err = ''; s.p = subprocess.Popen(cmd(s.files, M, s.pos.get(), s.prev.get()), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', creationflags=0x08000000 if os.name == 'nt' else 0); s.go.config(text='Detener'); s.play.config(state='disabled'); s.prog(0); threading.Thread(target=s.read, args=(s.p,), daemon=True).start()
+        s.todo, s.done = M, 0; s.err = ''; s.p = subprocess.Popen(cmd(s.files, M, s.pos.get(), s.prev.get(), s.dm.get(), s.frags()), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', creationflags=0x08000000 if os.name == 'nt' else 0); s.go.config(text='Detener'); s.play.config(state='disabled'); s.prog(0); threading.Thread(target=s.read, args=(s.p,), daemon=True).start()
 
     def read(s, p):
         for l in p.stdout: s.q.put(l.rstrip())

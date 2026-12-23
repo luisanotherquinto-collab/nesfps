@@ -8,6 +8,8 @@
   python build.py PAK0.PAK e1m1 e1m2
   python build.py DUKE3D.GRP E1L1
   python build.py Duke-Nukem-94-game.zip L1    LameDuke (ZIP o carpeta)
+  python build.py ruta/Half-Life/valve crossfire
+  python build.py DOOM1.WAD E1M1 --dm          deathmatch para 2 en pantalla dividida
 
 Lo que sigue se pasa tal cual a nesfps.py (--positions, --preview, -o ...).
 Si tienes Mesen, pon su ruta en la variable MESEN y la ROM se abre al terminar.
@@ -29,9 +31,9 @@ def main():
     if sys.version_info < (3, 10): raise SystemExit('Hace falta Python 3.10 o mas nuevo')
     a = sys.argv[1:]
     if a and a[0] in ('-h', '--help', '/?'): print(__doc__); return
-    if a and a[0].lower() in ('doom', 'quake', 'duke') and not os.path.exists(a[0]): a.pop(0)      # el juego se reconoce solo
+    if a and a[0].lower() in ('doom', 'quake', 'duke', 'halflife') and not os.path.exists(a[0]): a.pop(0)      # el juego se reconoce solo
     deps(); import games
-    val = ('-o', '--out', '--positions', '--cell', '--slices'); pos = [x for i, x in enumerate(a) if not x.startswith('-') and not (i and a[i - 1] in val)]
+    val = ('-o', '--out', '--positions', '--cell', '--slices', '--frags'); pos = [x for i, x in enumerate(a) if not x.startswith('-') and not (i and a[i - 1] in val)]
     maps = games.split(pos)[1]; run = [sys.executable, os.path.join(HERE, 'nesfps.py')]
     if not maps: raise SystemExit(subprocess.call(run + ['--menu'] + a))
     out = next((a[i + 1] for i, x in enumerate(a[:-1]) if x in ('-o', '--out')), games.OUT)

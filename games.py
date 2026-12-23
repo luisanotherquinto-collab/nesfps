@@ -11,21 +11,28 @@ DOOM2 = '''Entryway|Underhalls|The Gantlet|The Focus|The Waste Tunnels|The Crush
 
 
 class Opt:
-    out, positions, cell, slices, wade, preview = OUT, 900, None, 0, False, False
+    out, positions, cell, slices, wade, preview, dm, frags = OUT, 900, None, 0, False, False, False, 10
 
 
-def _build(L, mon, o, f, say, sprites, kinds0, info, title, songs, hudf):
-    """pasos finales, iguales para todos. info: tipo -> (nombre, vida, alcance)"""
-    from core import link, pipeline, sprites as sp
-    pv = lambda s: f'{f}_{s}.png' if o.preview else None
-    G, S, kinds, waves = pipeline.world(L, mon, min(max(o.positions, 50), 1020), o.cell, o.slices, pv('vistas'))
-    if not kinds: kinds = kinds0()
-    if not waves: waves = pipeline.fill(G)
-    say('monstruos:', ' + '.join(dict.fromkeys(info(k)[0] for k in kinds)), f'en {len(waves)} oleadas')
-    fr, bolt, gun = sprites(kinds); U = sp.pack(fr, bolt, gun, say, pv('sprites')); U['hud'] = hudf(S['pal'][:2]); T = title(pv('titulo'))
-    sym = link.link(f + '.nes', G, S, U, T, songs(), [info(k)[1] for k in kinds], [info(k)[2] for k in kinds], waves, say)
+def _build(L, mon, o, f, say, sprites, kinds0, info, title, songs, hudf, rival, places):
+    """pasos finales, iguales para todos. info: tipo -> (nombre, vida, alcance); rival: dibujos del otro jugador; places: puntos de deathmatch"""
+    from core import figure, link, pipeline, sprites as sp
+    f += '_DM' * o.dm; pv = lambda s: f'{f}_{s}.png' if o.preview else None; dm = None; sp.SPLIT = o.dm
+    G, S, kinds, waves = pipeline.world(L, [] if o.dm else mon, min(max(o.positions, 50), 1020), o.cell, o.slices, pv('vistas'), o.dm); kinds = kinds or kinds0()
+    fr, bolt, gun = sprites(kinds)
+    if o.dm:
+        p = rival()
+        if p is None: say('jugador: el juego no trae uno que sirva, va el muneco propio'); p = figure.player()
+        q, own = pipeline.spawns(G, places(L), S); dm = dict(spawn=q, frags=min(max(o.frags, 1), 99)); fr = [p[:10], p[10:]]; say(f'deathmatch: {len(q)} puntos de aparicion ({own} del mapa), gana quien llegue a {dm["frags"]} frags')
+        if o.preview: import json; n = json.load(open(f + '.nav.json')); n['dm'] = True; json.dump(n, open(f + '.nav.json', 'w'))
+    else: waves = waves or pipeline.fill(G); say('monstruos:', ' + '.join(dict.fromkeys(info(k)[0] for k in kinds)), f'en {len(waves)} oleadas')
+    U = sp.pack(fr, bolt, gun, say, pv('sprites'), 32 if o.dm else 44); U['hud'] = hudf(S['pal'][:2]); T = title(pv('titulo'))
+    sym = link.link(f + '.nes', G, S, U, T, songs(), [info(k)[1] for k in kinds], [info(k)[2] for k in kinds], waves, say, dm)
     if o.preview: link.dump_sym(sym, f + '.sym')
     say('LISTO ->', f + '.nes'); return f + '.nes'
+
+
+def _name(o, m, game): return (f'{m} - 2P DEATHMATCH' if o.dm else f'{m} - {game} NES MMC5')[:34]
 
 
 class Doom:
@@ -63,7 +70,7 @@ class Doom:
             if not r: say('musica: sin MUS/MIDI util, va el riff incluido')
             return r or music.SONGS
         return _build(L, art.monsters(L), o, f, say, lambda K: ([art.monster(W, k) for k in K], art.bolt(W), art.gun(W)), lambda: [t for t in art.KIND if art.monster(W, t)][:2],
-                      lambda k: (art.WHO[art.KIND[k][0]], art.KIND[k][1], art.KIND[k][2]), lambda p: art.title(W, f'{m} - DOOM NES MMC5', p), songs, lambda pal: art.hud(W))
+                      lambda k: (art.WHO[art.KIND[k][0]], art.KIND[k][1], art.KIND[k][2]), lambda p: art.title(W, _name(o, m, 'DOOM'), p), songs, lambda pal: art.hud(W), lambda: art.player(W), art.spawns)
 
 
 class Quake:
@@ -89,7 +96,7 @@ class Quake:
         from quake.level import Level
         P = s.p; L = Level(P, m, say)
         return _build(L, art.monsters(L), o, os.path.join(o.out, 'QUAKE_' + m), say, lambda K: ([art.monster(P, k) for k in K], art.bolt(P), art.gun(P)), lambda: ['monster_army', 'monster_dog'], lambda k: art.KIND[k][1:4],
-                      lambda p: art.title(P, f'{m} - QUAKE NES MMC5', p), lambda: song.QUAKE, lambda pal: art.hud(P, pal))
+                      lambda p: art.title(P, _name(o, m, 'QUAKE'), p), lambda: song.QUAKE, lambda pal: art.hud(P, pal), lambda: art.player(P), art.spawns)
 
 
 class Duke:
@@ -122,12 +129,67 @@ class Duke:
         from duke.level import Level
         s._a = s._a or Art(s.s); A, D, l = s._a, s.D, s.lame; L = Level(s.s, A, m, say); K = art.kinds(l); g = 'LAMEDUKE' if l else 'DUKE3D'
         return _build(L, art.monsters(L), o, os.path.join(o.out, f'{g}_{m}'), say, lambda k: ([art.monster(A, D, x, l) for x in k], art.bolt(A, D), art.gun(A, D)), lambda: list(K)[:2], lambda k: K[k][:3],
-                      lambda p: art.title(A, D, f'{m} - {"LAMEDUKE" if l else "DUKE 3D"} NES MMC5'[:34], p), lambda: song.pick(s.s, m, say), lambda pal: art.hud(A, D, pal))
+                      lambda p: art.title(A, D, _name(o, m, 'LAMEDUKE' if l else 'DUKE 3D'), p), lambda: song.pick(s.s, m, say), lambda pal: art.hud(A, D, pal), lambda: art.player(A, D, l), art.spawns)
+
+
+CHAP = {'c0a0': 'Black Mesa Inbound', 'c1a0': 'Anomalous Materials', 'c1a1': 'Unforeseen Consequences', 'c1a2': 'Office Complex', 'c1a3': "We've Got Hostiles", 'c1a4': 'Blast Pit', 'c2a1': 'Power Up', 'c2a2': 'On A Rail', 'c2a3': 'Apprehension', 'c2a4': 'Residue Processing',
+        'c2a5': 'Surface Tension', 'c3a1': 'Forget About Freeman', 'c3a2': 'Lambda Core', 'c4a1': 'Xen / Interloper', 'c4a2': "Gonarch's Lair", 'c4a3': 'Nihilanth', 'c5a1': 'Endgame', 't0a0': 'Hazard Course', 'hlde': 'Uplink'}
+
+
+class HalfLife:
+    kind = 'Half-Life'
+
+    def __init__(s, files):
+        from half.files import Src
+        from half.art import cards
+        s.files = files; s.s = Src(files); s.title = 'Half-Life (' + ' + '.join(os.path.basename(os.path.normpath(f)) for f in files) + ')'
+        if not s.s.maps(): raise SystemExit('Aqui no hay mapas de Half-Life. El package_valve.pk3 de FreeHL solo trae la logica del juego: abre tambien la carpeta valve de Half-Life o de la demo Uplink, que tiene los mapas y texturas')
+        s.C, n = cards(s.s); s.free = n
+
+    def maps(s):
+        r = []
+        for m in s.s.maps():
+            t = CHAP.get(m[:4], '')
+            if not t: t = next((e.get('message', '') for e in s.s.ents(m) if e.get('classname') == 'worldspawn'), '')
+            r.append((m, t))
+        return r
+
+    def plan(s, m):
+        k = f'maps/{m}.bsp'; h = struct.unpack('<31i', s.s.head(k, 0, 124)); g = lambda i, t: np.frombuffer(s.s.head(k, h[1 + 2 * i], h[2 + 2 * i]), t); v = g(3, '<f4').reshape(-1, 3); e = g(12, '<u2').reshape(-1, 2)[1:]
+        a = np.concatenate([v[e[:, 0], :2], v[e[:, 1], :2]], 1).astype(float); q = (np.abs(v[e[:, 0], 2] - v[e[:, 1], 2]) < 1) & (np.hypot(a[:, 0] - a[:, 2], a[:, 1] - a[:, 3]) > 24)
+        E = s.s.ents(m); o = lambda e: [float(x) for x in e['origin'].split()[:2]]; p = [o(e) for c in ('info_player_start', 'info_player_deathmatch') for e in E if e.get('classname') == c and 'origin' in e]
+        return a[q], np.zeros(q.sum(), bool), p[0] if p else None, np.array([o(e) for e in E if (e.get('monstertype') or e.get('classname', '')) in s.C and 'origin' in e]).reshape(-1, 2)
+
+    def convert(s, m, o, say):
+        from half import art, song
+        from half.level import Level
+        S, C = s.s, s.C; m = m.lower(); L = Level(S, m, say, o.dm)
+        if s.free: say(f'FreeHL: {s.free} fichas de monstruos leidas del paquete')
+        no = [k for k, v in C.items() if v[0] not in S and any(e.get('classname') == k for e in L.ent)]
+        if no and not o.dm: say('  sin modelo, van con el muneco propio: ' + ' '.join(no))
+        return _build(L, art.monsters(L, C), o, os.path.join(o.out, 'HALFLIFE_' + m), say, lambda K: ([art.monster(S, C, k) for k in K], art.bolt(S), art.gun(S)), lambda: ['monster_human_grunt', 'monster_headcrab'], lambda k: C[k][1:4],
+                      lambda p: art.title(L, _name(o, m, 'HALF-LIFE'), p), lambda: song.HALF, lambda pal: art.hud(S, pal), lambda: art.player(S), art.spawns)
 
 
 def split(args):
     """separa archivos de nombres de mapa"""
-    f = [a for a in args if os.path.exists(a) or re.search(r'\.(wad|pak|grp|zip|map|art)$', a, re.I)]; return f, [a for a in args if a not in f]
+    f = [a for a in args if os.path.exists(a) or re.search(r'\.(wad|pak|grp|zip|map|art|bsp|pk3)$', a, re.I)]; return f, [a for a in args if a not in f]
+
+
+def _half(f):
+    """hay algo de Half-Life en este archivo o carpeta?"""
+    e = f.lower()
+    if os.path.isdir(f):
+        p = next((x for x in os.listdir(f) if x.lower() == 'pak0.pak'), None)
+        if p and _half(os.path.join(f, p)): return True
+        q = {x.lower() for x in os.listdir(f)}; return bool(q & {'valve', 'liblist.gam', 'halflife.wad'}) or any(x.endswith('.bsp') for x in q) or 'maps' in q and any(x.lower().endswith('.bsp') for x in os.listdir(os.path.join(f, next(x for x in os.listdir(f) if x.lower() == 'maps'))))
+    if e.endswith(('.bsp', '.pk3')): return True
+    m = open(f, 'rb').read(12)
+    if m[:4] == b'WAD3': return True
+    if m[:4] == b'PACK' or m[:2] == b'PK':
+        from half.files import Src
+        q = Src([f]).f; return 'gfx/palette.lmp' not in q and (any(k.startswith('maps/') and k.endswith('.bsp') for k in q) or 'halflife.wad' in q)
+    return False
 
 
 def load(files):
@@ -135,6 +197,7 @@ def load(files):
     if not files: raise SystemExit('Falta el archivo del juego')
     for f in files:
         if not os.path.exists(f): raise SystemExit(f'No existe: {f}')
+    if any(_half(f) for f in files): return HalfLife(files)
     f = files[0]
     if os.path.isdir(f):
         q = sorted(os.listdir(f)); c = lambda e: [os.path.join(f, x) for x in q if x.lower().endswith(e)]
@@ -146,4 +209,4 @@ def load(files):
     if m[:4] == b'PACK': return Quake(files)
     if m[:12] == b'KenSilverman' or m[:2] == b'PK': return Duke(files)
     if f.lower().endswith('.art'): return Duke([os.path.dirname(os.path.abspath(f))] + files[1:])
-    raise SystemExit(f'{f}: no lo reconozco. Va un WAD, un PAK, un GRP, o la carpeta o ZIP de LameDuke')
+    raise SystemExit(f'{f}: no lo reconozco. Va un WAD, un PAK, un GRP, la carpeta valve de Half-Life, o la carpeta o ZIP de LameDuke')

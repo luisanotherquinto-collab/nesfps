@@ -48,3 +48,11 @@ def hud(P, pals):
 
 def title(P, text, preview):
     c = P.pic('gfx/conback.lmp')[0].copy(); q = P.pic('gfx/ttl_main.lmp'); return sp.title(np.asarray(Image.fromarray(c.astype(np.uint8)).resize((256, 196), Image.LANCZOS), np.float32), text, preview=preview, gain=1.7)
+
+
+def player(P):
+    if 'progs/player.mdl' not in P: return None
+    m = Mdl(P['progs/player.mdl'], P.pal, P.cm); return [side(m, n, yaw=y * 45.) for n in ('rockrun1', 'rockrun4') for y in range(8)] + [side(m, n, yaw=8.) for n in ('shotatt1', 'pain3', 'deatha4', 'deatha11')]
+
+
+def spawns(L): return [(*vec(e['origin']), float(e.get('angle', 0))) for e in L.ent if e.get('classname') == 'info_player_deathmatch' and 'origin' in e]
